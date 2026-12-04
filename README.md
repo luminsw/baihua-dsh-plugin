@@ -207,6 +207,10 @@ dsh plugin --profile web add github:luminsw/baihua-dsh-plugin
 > 也可从本地路径安装：`dsh plugin --profile web add link:C:\Users\lumin\src\baihua-dsh-plugin`
 > 或用 pnpm 直接：`pnpm add file:C:\Users\lumin\src\baihua-dsh-plugin`。
 
+> ⚠️ **本地路径 / `link:` 安装不会装本包依赖**（`ws`、`@deepseek-ai/schemastery`）：装完要到插件仓库里
+> 执行一次 `pnpm install`（仓库已提交 `pnpm-lock.yaml` 固定版本），否则插件加载失败、DSH 日志报
+> `failed to import: Cannot find package 'ws'`。`github:` 安装由 pnpm 自己处理，不需要这步。
+
 > ⚠️ 从 git 安装会拉取源码并运行包的 `prepare` 脚本；pnpm ≥ 10 首次需要显式授权
 > （`dsh plugin` 会提示把包键加入该 profile 的 `pnpm-workspace.yaml` 的
 > `allowBuilds`，然后重新执行 `add`）。
