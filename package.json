@@ -38,7 +38,8 @@
       "patch": [
         "./cordis.patch.yml",
         "./presets/baihua-tcm.patch.yml",
-        "./presets/baihua-baishi.patch.yml"
+        "./presets/baihua-baishi.patch.yml",
+        "./presets/baihua-stock.patch.yml"
       ]
     },
     "client": {

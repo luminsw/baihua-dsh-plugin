@@ -101,12 +101,13 @@ DSH 内经 `@deepseek-ai/dsh-mcp-client` 接入后工具名带 `mcp__baihua__` �
 
 ### 随包分发的 Agent 预设（`presets/*.patch.yml`）
 
-本包的 bundle patch 列表除了 `cordis.patch.yml`，还带两个 agent preset 行：
+本包的 bundle patch 列表除了 `cordis.patch.yml`，还带三个 agent preset 行：
 
 ```jsonc
 "dsh": { "bundle": { "patch": ["./cordis.patch.yml",
                                "./presets/baihua-tcm.patch.yml",
-                               "./presets/baihua-baishi.patch.yml"] } }
+                               "./presets/baihua-baishi.patch.yml",
+                               "./presets/baihua-stock.patch.yml"] } }
 ```
 
 **① 百花中医（`baihua-tcm`）**：循中医辨证论治思路逐步四诊问诊 → 八纲/脏腑辨证 → 经方为主出
@@ -119,6 +120,22 @@ compaction 组（不引入 shell / 文件 / 子代理 / 工作流）。
 **开工先读契约文件**）+ `tool-fs`（read/write/edit，读写契约与医案）+ `tool-fs-search` +
 `skill-filesystem`(`customSkillDirs`) + `tool-skill` + `tool-ask-user` + `tool-web(fetch:false)`
 + compaction 组。
+
+**③ 百花股票（`baihua-stock`）**：纪律化 A 股投研模式，面向用户的真实账户。流程是「先读事实底座
+（`baihua_stock_portfolio` / `advisor` / `performance` / `rule_settings` / `valuation`）→ 用
+`hithink-finance` CLI 补行情/财报/估值/资讯 → 六步分析（目标约束 / 组合体检 / 公司与估值 /
+催化与情绪 / 反证与风险 / 交易计划）→ 输出结论表 + 仓位与止损 + 失效条件 + 数据来源」。
+组合 = persona（铁律 + 六步框架 + A 股 T+1/涨跌停/费用/仓位风控 + 写入需确认）+
+`tool-pwsh` / `tool-bash`（按平台二选一，跑 hithink CLI）+ `tool-fs` + `tool-jobs` +
+`skill-filesystem` + `tool-skill` + `tool-ask-user` + `tool-todo` + `tool-web(fetch:true)` +
+`time-context` + compaction 组。
+数据依赖是可降级的：没有百花 MCP 时明说「没读到真实持仓」再做中性分析；没有 hithink CLI 时
+退回 web 检索，不报错。
+
+> **hithink-finance CLI 依赖（本机已装）**：`npm i -g @hithink-tech/hithink-finance-cli`，首次用
+> `hithink-finance auth login` 走 OAuth；技能 `hithink-finance-cli` 由 CLI 自带（`skills sync` 到
+> `~/.agents/skills`，DSH 的 skill-filesystem 默认扫描该根）。换机器若未装 CLI，股票模式仍可运行，
+> 只是行情/财报改由 web 检索与百花估值分位承担。
 
 > 拜师 preset 里的 `customSkillDirs` 指向 `C:/Users/lumin/src/baihua/.dsh/skills`，persona 里的
 > 契约路径是 `C:\Users\lumin\.dsh\baishi\BAISHI_MASTER.md`（**契约含个人进度，故意放在仓库外**；
