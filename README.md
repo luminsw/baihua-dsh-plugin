@@ -30,7 +30,7 @@
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| GET  | `/dsh-bridge/status` | 健康检查（含活跃会话数，**不鉴权**） |
+| GET  | `/dsh-bridge/status` | 健康检查（**不鉴权**）：本机回环额外返回活跃会话数 / pid / 工具调用统计，局域网只回 `{ service, ok }` |
 | GET  | `/dsh-bridge/sessions` | 列出本进程管理过的会话（标题 / cwd / 时间 / 消息数） |
 | POST | `/dsh-bridge/chat` | body `{ message, cwd?, sessionId? }` — 新建或续聊会话（非阻塞），返回 `{ ok, sessionId }` |
 | GET  | `/dsh-bridge/sessions/{id}/history` | 返回某会话的全部事件（JSON 数组），供回放 |

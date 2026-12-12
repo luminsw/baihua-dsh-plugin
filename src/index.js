@@ -551,7 +551,7 @@ export function apply(ctx, config) {
         parameters: { message: { type: "string", required: true, description: "git commit 提交信息" } },
         output: { schema: { type: "string" }, render: (_a, v) => [{ type: "text", text: v }] },
         async execute(args) {
-          const op = bhOps.startGitCommitPush(String(args.message ?? ""));
+          const op = await bhOps.startGitCommitPush(String(args.message ?? ""));
           if (op && op.ok === false) return `❌ ${op.error}`;
           return `已开始提交并推送（opId=${op.id}），用 bh_op_status 查询进度。`;
         },
@@ -968,6 +968,7 @@ export function apply(ctx, config) {
    * /dsh-bridge/bh/* 在局域网仍全部要求 token。
    */
   function handleStatusUi(req, res) {
+    if (!isLoopbackRequest(req)) return sendJson(res, 403, { ok: false, error: "仅允许本机调用" });
     if (!bhOps) return sendJson(res, 503, { ok: false, error: "bh 运维未启用" });
     // maxWaitMs：卡片最多同步等 1.2s（`bh status --json` 本身要 6s+），
     // 有旧快照就先返回旧快照（stale=true），采集在后台继续 —— 避免卡片转圈 6 秒。
@@ -1003,7 +1004,17 @@ export function apply(ctx, config) {
    * 靠同源校验防 CSRF（只接受 DSH 页面自身的请求），且仅注册在回环 webServer 上、
    * 不暴露到 lanListen（局域网机器即使知道地址也调不到）。
    */
+  /**
+   * 请求是否真的来自本机：只看 socket 的 remoteAddress。
+   * Origin / Sec-Fetch-Site 都是客户端可以随手伪造的头，端口一旦被反代/转发出去，它们救不了。
+   */
+  function isLoopbackRequest(req) {
+    const addr = String(req.socket?.remoteAddress ?? "");
+    return addr === "127.0.0.1" || addr === "::1" || addr === "::ffff:127.0.0.1";
+  }
+
   function sameOriginRequest(req) {
+    if (!isLoopbackRequest(req)) return false;
     const origin = req.headers?.origin;
     if (origin) {
       try {
@@ -1022,13 +1033,13 @@ export function apply(ctx, config) {
     if (req.method !== "POST") return sendJson(res, 405, { ok: false, error: "method not allowed" });
     if (!sameOriginRequest(req)) return sendJson(res, 403, { ok: false, error: "仅允许 DSH 页面同源调用" });
     if (!bhOps) return sendJson(res, 503, { ok: false, error: "bh 运维未启用（未配置 bhCommand）" });
-    void readBody(req).then((input) => {
+    void readBody(req).then(async (input) => {
       const body = readJson(input);
       const action = String(body?.action ?? "");
       const service = String(body?.service ?? "");
       if (action === "git-commit-push") {
         const msg = String(body?.message ?? body?.service ?? "");
-        const op = bhOps.startGitCommitPush(msg);
+        const op = await bhOps.startGitCommitPush(msg);
         return sendJson(
           res,
           op && op.ok === false ? 400 : 200,
@@ -1145,13 +1156,13 @@ export function apply(ctx, config) {
       return;
     }
     if (path === "/dsh-bridge/bh/action" && req.method === "POST") {
-      void m().then((input) => {
+      void m().then(async (input) => {
         const body = input ? readJson(input) : null;
         const action = String(body?.action ?? "");
         const service = String(body?.service ?? "");
         if (action === "git-commit-push") {
           const msg = String(body?.message ?? body?.service ?? "");
-          const op = bhOps.startGitCommitPush(msg);
+          const op = await bhOps.startGitCommitPush(msg);
           return sendJson(
             res,
             op && op.ok === false ? 400 : 200,
@@ -1183,18 +1194,21 @@ export function apply(ctx, config) {
   // ==================== 桥接路由处理器（webServer 与局域网监听共用） ====================
 
   // GET /dsh-bridge/status（健康检查，不鉴权）
-  function handleStatus(_req, res) {
+  // 局域网监听器也注册了这条路由，所以按来源裁剪：非回环只回服务名 + ok，
+  // 会话数 / pid / 按工具名统计的调用计数不对外。
+  function handleStatus(req, res) {
+    const payload = isLoopbackRequest(req)
+      ? {
+          service: "dsh-baihua-bridge",
+          ok: true,
+          activeSessions: active.size,
+          loadedSessions: metas.length,
+          pid: process.pid,
+          toolStats,
+        }
+      : { service: "dsh-baihua-bridge", ok: true };
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(
-      JSON.stringify({
-        service: "dsh-baihua-bridge",
-        ok: true,
-        activeSessions: active.size,
-        loadedSessions: metas.length,
-        pid: process.pid,
-        toolStats,
-      }),
-    );
+    res.end(JSON.stringify(payload));
   }
 
   // GET /dsh-bridge/sessions（精确）

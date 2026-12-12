@@ -23,17 +23,17 @@ test("detectRepoRoot 在任意输入下不抛异常", () => {
   assert.ok(r === null || typeof r === "string");
 });
 
-test("gitRepo 无效/不存在时 startGitCommitPush 快速失败", () => {
+test("gitRepo 无效/不存在时 startGitCommitPush 快速失败", async () => {
   const ops = createBhOps({ bhCommand: "bh", gitRepo: "C:/definitely/not/a/repo" });
-  const r = ops.startGitCommitPush("smoke");
+  const r = await ops.startGitCommitPush("smoke");
   assert.equal(r.ok, false);
   assert.match(r.error, /不是有效 git 仓库/);
 });
 
-test("gitRepo 是子目录而非仓库根时快速失败", () => {
+test("gitRepo 是子目录而非仓库根时快速失败", async () => {
   // 用本仓库的 src 子目录：是 git 仓库内但非根
   const ops = createBhOps({ bhCommand: "bh", gitRepo: join(repoRoot, "src") });
-  const r = ops.startGitCommitPush("smoke");
+  const r = await ops.startGitCommitPush("smoke");
   assert.equal(r.ok, false);
   assert.match(r.error, /不是仓库根/);
 });

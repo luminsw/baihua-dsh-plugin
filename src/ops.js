@@ -11,10 +11,10 @@
  * 说明：bh 命令本身带自动提权（sudo），因此本模块要求宿主机可免密 sudo；
  * 所有对外入口（HTTP / 工具）都必须经过桥接 token 鉴权。
  */
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, resolve, join } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 const QUICK_TIMEOUT_MS = 60_000;
 const STATUS_TIMEOUT_MS = 20_000;
@@ -208,7 +208,7 @@ export function createBhOps(config) {
 
   function startLong(action, service) {
     const id = `op-${Date.now()}-${++seq}`;
-    const logPath = `/tmp/bh-${id}.log`;
+    const logPath = join(tmpdir(), `bh-${id}.log`);
     const args = [action];
     if (service) args.push(service);
     const entry = {
@@ -417,8 +417,10 @@ export function createBhOps(config) {
    * 校验 gitRepo 是有效的 git 仓库根：`git rev-parse --show-toplevel` 必须成功，
    * 且解析出的仓库根与配置的路径一致（避免在子目录执行导致只提交子目录改动）。
    * 返回 { ok: true } 或 { ok: false, error }。
+   *
+   * 异步 spawn：本文件不允许 spawnSync（DSH 单线程，同步子进程会把整个 harness 冻住）。
    */
-  function verifyGitRepo(root) {
+  async function verifyGitRepo(root) {
     if (!root) {
       return {
         ok: false,
@@ -427,21 +429,49 @@ export function createBhOps(config) {
           "bhCommand 推断均未命中。可先调用 bh_bootstrap 引导安装，或在插件配置中显式设置 gitRepo。",
       };
     }
-    let r;
-    try {
-      r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-        cwd: root,
-        encoding: "utf8",
-        timeout: 10_000,
-        maxBuffer: 1024 * 1024,
+    const r = await new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn("git", ["rev-parse", "--show-toplevel"], {
+          cwd: root,
+          stdio: ["ignore", "pipe", "pipe"],
+        });
+      } catch (e) {
+        return resolve({ code: null, timedOut: false, stdout: "", stderr: String(e?.message ?? e) });
+      }
+      let stdout = "";
+      let stderr = "";
+      let settled = false;
+      const done = (v) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      };
+      const timer = setTimeout(() => {
+        try {
+          child.kill();
+        } catch {
+          /* noop */
+        }
+        done({ code: null, timedOut: true, stdout, stderr });
+      }, 10_000);
+      child.stdout?.on("data", (d) => {
+        stdout += d.toString();
       });
-    } catch (e) {
-      return { ok: false, error: `校验 git 仓库失败：${e.message}` };
+      child.stderr?.on("data", (d) => {
+        stderr += d.toString();
+      });
+      child.on("error", (e) => done({ code: null, timedOut: false, stdout, stderr: String(e?.message ?? e) }));
+      child.on("close", (code) => done({ code, timedOut: false, stdout, stderr }));
+    });
+    if (r.timedOut) {
+      return { ok: false, error: `校验 git 仓库超时（10s）：${root}` };
     }
-    if (r.status !== 0) {
+    if (r.code !== 0) {
       return {
         ok: false,
-        error: `${root} 不是有效 git 仓库（git rev-parse exit ${r.status}：${
+        error: `${root} 不是有效 git 仓库（git rev-parse exit ${r.code}：${
           (r.stderr || "").trim() || (r.stdout || "").trim() || "无输出"
         }）`,
       };
@@ -461,14 +491,14 @@ export function createBhOps(config) {
    * 提交并推送百花仓库（git add -A → commit → push），作为长操作（opId + tail）。
    * 在 gitRepo 目录执行；commit message 由调用方传入（UI 输入）。push 失败（网络/认证）
    * 时 exit 非 0，tail 会包含 git 输出。
-   * 仓库定位失败（找不到/不是仓库根）时同步返回 { ok: false, error }，不创建 op。
+   * 仓库定位失败（找不到/不是仓库根）时 resolve 出 { ok: false, error }，不创建 op；调用方须 await。
    */
-  function startGitCommitPush(message) {
-    const check = verifyGitRepo(gitRepo);
+  async function startGitCommitPush(message) {
+    const check = await verifyGitRepo(gitRepo);
     if (!check.ok) return check;
     const repoRoot = gitRepo;
     const id = `op-${Date.now()}-${++seq}`;
-    const logPath = `/tmp/bh-${id}.log`;
+    const logPath = join(tmpdir(), `bh-${id}.log`);
     const entry = {
       id,
       action: "git-commit-push",
@@ -520,58 +550,25 @@ export function createBhOps(config) {
 
     void (async () => {
       try {
-        if (process.platform === "win32") {
-          const ps = [
-            "git add -A",
-            `git commit -m ${JSON.stringify(String(message ?? "").replace(/"/g, '\\"'))}`,
-            "git push",
-          ];
-          // Windows 用 cmd 串行执行，tail 逐条记录
-          for (const cmd of ps) {
-            append(`\n===== ${cmd} =====\n`);
-            const code = await new Promise((resolve) => {
-              const child = spawn("cmd", ["/c", cmd], { cwd: repoRoot, stdio: ["ignore", "pipe", "pipe"] });
-              child.stdout.on("data", (d) => append(d.toString()));
-              child.stderr.on("data", (d) => append(d.toString()));
-              const settle = (c) => {
-                append(`\n[${cmd}] exit code: ${c}\n`);
-                try {
-                  child.stdout?.destroy();
-                  child.stderr?.destroy();
-                } catch {
-                  /* noop */
-                }
-                resolve(c);
-              };
-              child.on("exit", settle);
-              child.on("close", settle); // 幂等兜底
-              child.on("error", (err) => {
-                append(`\n[${cmd}] spawn error: ${err.message}\n`);
-                resolve(-1);
-              });
-            });
-            entry.exitCode = code;
-            if (code !== 0) break;
-          }
-        } else {
-          const addCode = await run(["add", "-A"], "add");
-          if (addCode !== 0) {
-            entry.exitCode = addCode;
-            return;
-          }
-          const msg = String(message ?? "").trim();
-          if (!msg) {
-            append("\n[commit] 未提供提交信息，跳过 commit/push。\n");
-            entry.exitCode = 0;
-            return;
-          }
-          const commitCode = await run(["commit", "-m", msg], "commit");
-          if (commitCode !== 0) {
-            // commit 失败（通常是无改动）→ 尝试 push 已有提交
-            append("\n[commit] 无变更或提交失败，继续尝试 push。\n");
-          }
-          entry.exitCode = await run(["push"], "push");
+        // 一律用 argv 数组调 git：把命令拼成字符串交给 `cmd /c` 会让提交信息里的
+        // & | ^ % 与换行被 cmd 当成命令执行（Windows 分支曾如此，非 Windows 分支一直是数组）
+        const addCode = await run(["add", "-A"], "add");
+        if (addCode !== 0) {
+          entry.exitCode = addCode;
+          return;
         }
+        const msg = String(message ?? "").trim();
+        if (!msg) {
+          append("\n[commit] 未提供提交信息，跳过 commit/push。\n");
+          entry.exitCode = 0;
+          return;
+        }
+        const commitCode = await run(["commit", "-m", msg], "commit");
+        if (commitCode !== 0) {
+          // commit 失败（通常是无改动）→ 尝试 push 已有提交
+          append("\n[commit] 无变更或提交失败，继续尝试 push。\n");
+        }
+        entry.exitCode = await run(["push"], "push");
       } finally {
         entry.running = false;
         entry.finishedAt = new Date().toISOString();
@@ -591,7 +588,7 @@ export function createBhOps(config) {
    */
   function startBootstrap(o = {}) {
     const id = `op-${Date.now()}-${++seq}`;
-    const logPath = `/tmp/bh-${id}.log`;
+    const logPath = join(tmpdir(), `bh-${id}.log`);
     const entry = {
       id,
       action: "bootstrap",
