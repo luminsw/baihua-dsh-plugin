@@ -1387,30 +1387,30 @@ export function apply(ctx, config) {
     const disposers = [];
 
     // DSH webServer（127.0.0.1:3080）
-    const disposeStatus = webServer?.register({ kind: "exact", path: "/dsh-bridge/status", handler: handleStatus });
+    const disposeStatus = webServer?.register({ kind: "exact", path: "/dsh-bridge/status", auth: "anonymous", handler: handleStatus });
     if (disposeStatus) disposers.push(disposeStatus);
-    const disposeSessions = webServer?.register({ kind: "exact", path: "/dsh-bridge/sessions", handler: handleSessions });
+    const disposeSessions = webServer?.register({ kind: "exact", path: "/dsh-bridge/sessions", auth: "anonymous", handler: handleSessions });
     if (disposeSessions) disposers.push(disposeSessions);
-    const disposeChat = webServer?.register({ kind: "exact", path: "/dsh-bridge/chat", handler: handleChat });
+    const disposeChat = webServer?.register({ kind: "exact", path: "/dsh-bridge/chat", auth: "anonymous", handler: handleChat });
     if (disposeChat) disposers.push(disposeChat);
-    const disposeHistory = webServer?.register({ kind: "prefix", path: "/dsh-bridge/sessions", handler: handleHistory });
+    const disposeHistory = webServer?.register({ kind: "prefix", path: "/dsh-bridge/sessions", auth: "anonymous", handler: handleHistory });
     if (disposeHistory) disposers.push(disposeHistory);
-    const disposeBh = bhOps ? webServer?.register({ kind: "prefix", path: "/dsh-bridge/bh", handler: handleBh }) : null;
+    const disposeBh = bhOps ? webServer?.register({ kind: "prefix", path: "/dsh-bridge/bh", auth: "anonymous", handler: handleBh }) : null;
     if (disposeBh) disposers.push(disposeBh);
     // 只读状态（不鉴权）：仅本机 webServer，供 DSH UI 客户端卡片拉取；LAN 不暴露
     const disposeStatusUi = bhOps
-      ? webServer?.register({ kind: "exact", path: "/dsh-bridge/bh/status-ui", handler: handleStatusUi })
+      ? webServer?.register({ kind: "exact", path: "/dsh-bridge/bh/status-ui", auth: "anonymous", handler: handleStatusUi })
       : null;
     if (disposeStatusUi) disposers.push(disposeStatusUi);
     // UI 操作（卡片按钮用，同源免 token）：仅本机 webServer；LAN 走 /dsh-bridge/bh 前缀会被 token 拦截
     const disposeUiAction = bhOps
-      ? webServer?.register({ kind: "exact", path: "/dsh-bridge/bh/ui-action", handler: handleUiAction })
+      ? webServer?.register({ kind: "exact", path: "/dsh-bridge/bh/ui-action", auth: "anonymous", handler: handleUiAction })
       : null;
     if (disposeUiAction) disposers.push(disposeUiAction);
-    const disposeUpgrade = webServer?.registerUpgrade({ path: "/dsh-bridge/stream", handler: handleWsUpgrade });
+    const disposeUpgrade = webServer?.registerUpgrade({ path: "/dsh-bridge/stream", auth: "anonymous", handler: handleWsUpgrade });
     if (disposeUpgrade) disposers.push(disposeUpgrade);
     // 「打开百花」入口（同源免 token，仅本机 webServer；LAN 走 /dsh-bridge 前缀会被 token 拦截）
-    const disposeOpenBaihua = webServer?.register({ kind: "exact", path: "/dsh-bridge/baihua/open-url", handler: handleOpenBaihua });
+    const disposeOpenBaihua = webServer?.register({ kind: "exact", path: "/dsh-bridge/baihua/open-url", auth: "anonymous", handler: handleOpenBaihua });
     if (disposeOpenBaihua) disposers.push(disposeOpenBaihua);
 
     // 可选局域网监听：只暴露 /dsh-bridge/*（token 鉴权），其余路径一律 404
