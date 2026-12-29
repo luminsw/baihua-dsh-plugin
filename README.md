@@ -110,9 +110,32 @@ DSH 内经 `@deepseek-ai/dsh-mcp-client` 接入后工具名带 `mcp__baihua__` �
                                "./presets/baihua-stock.patch.yml"] } }
 ```
 
-**① 百花中医（`baihua-tcm`）**：循中医辨证论治思路逐步四诊问诊 → 八纲/脏腑辨证 → 经方为主出
-参考药方，并在收尾给出就医提醒；组合只有 persona + `tool-web(fetch:false)` + `tool-ask-user` +
-compaction 组（不引入 shell / 文件 / 子代理 / 工作流）。
+**① 百花中医（`baihua-tcm`）**：循中医辨证论治思路逐步四诊问诊（红旗筛查 → 最小数据集 → 四诊 →
+八纲/六经 → 经方）→ 给参考方与调护，收尾附就医提醒；可检索中医知识库、沉淀家庭病历本。
+组合 = persona + **`baihua-dsh-plugin/tcm-guard`**（工具面硬隔离）+ `tool-web(fetch:true)` +
+`tool-ask-user` + compaction 组。
+
+> **为什么要 `tcm-guard`**：preset 里写「别用 shell / 别碰账本」只是嘴上约束，profile 级继承来的
+> 160+ 个工具（`win_run`、`bh_*`、`baihua_stock_*`、`baihua_studio_*`、`openvino_*`、`mcp__playwright__*`、
+> `cua_run_code` 等）在模型眼里依旧可调。`src/tcm-guard.js` 在 `agent/created` 与 `tools/change`
+> 时扫一遍 agent，凡 `agentPresets.composedPreset() === 'baihua-tcm'` 就 `ctx.tools.restrict({allow})`
+> 到 11 个工具，并对 restrict 管不到的工具（如 per-agent 注册的 `cua_run_code`）挂
+> `ctx.tools.guard` 在调用前单调拒绝。实测：选中 preset 后可见工具 163 → 12（11 + 被守卫的
+> `cua_run_code`）。
+>
+> ```bash
+> node scripts/tcm-probe.mjs web baihua-tcm   # 断言：工具面 12、必备在、危险工具不在、守卫拒 cua_run_code
+> node scripts/tools-probe.mjs web            # 打印 profile 全部已注册工具名（排查泄漏用）
+> ```
+>
+> 桌面端另有一份同步副本，改完记得 `node scripts/tcm-probe.mjs desktop baihua-tcm` 也过一遍 ——
+> profile 不同，继承来的工具集不同。
+>
+> **方剂卡片落库**：`scripts/import-jingfang-notes.mjs` 把百花 `data/tcm-quiz/jingfang-package.json`
+> （75 首经方 / 135 题）转成「中医师承」知识库的 `notes/方剂/<方名>.md`（出处、组成含古量/今量/君臣佐使、
+> 煎服法、病机治法主治、禁忌、鉴别、典型设问、题库索引），只新增不覆盖（`--force` 才覆盖）。
+> 转完 `POST /api/search/reindex` 重建 FTS5 后，问诊时用短词（`项背强`、`手足厥冷`、`四逆汤`）即可命中。
+
 
 **② 百花拜师（`baihua-baishi`）**：以「师父」身份带长期刻意练习的导师模式——出题 → 徒弟按固定
 格式作答 → **结构化批改五步**（总评 / 抓对的与抓错的并讲错因 / 标准答案 / 一个可教鉴别点 /

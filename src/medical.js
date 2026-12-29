@@ -1,9 +1,10 @@
 /**
  * medical.js — 百花家庭病历本客户端（经 Baihua.Server 管理 API /api/medical/*）。
  *
- * 医疗 API 是「非公开路径」的管理接口（无独立 token），默认走本机百花入口
- * http://127.0.0.1（Traefik :80；三服务合一 + 全容器化后宿主机不再监听 8788）。
- * 配置 medicalUrl 可覆盖（跨机时填目标百花的入口地址）。
+ * 医疗 API 是「非公开路径」的管理接口（无独立 token），默认走本机后端
+ * http://127.0.0.1:8788（后端直连端口）。宿主机 :80 是 `bh lan on` 的 portproxy，
+ * 只覆盖移动端 `/mg/*`，不能当所有 API 的入口，所以这里不再退回 :80。
+ * 配置 medicalUrl 可覆盖（跨机时填目标百花后端地址，如 http://192.168.3.9:8788）。
  */
 
 function headersFor() {
@@ -13,19 +14,21 @@ function headersFor() {
 export function createMedicalClient(config) {
   // 支持传 config 对象或 getter（设置页表单改了即时生效）
   const cfg = () => (typeof config === "function" ? config() : config);
-  const baseUrl = () => (cfg().medicalUrl || "http://127.0.0.1").trim().replace(/\/+$/, "");
+  // 直连后端 8788；未显式配置时，失败再退回 :80（老机器只开过 bh lan 的 portproxy）
+  const configured = () => (cfg().medicalUrl || "").trim().replace(/\/+$/, "");
+  const bases = () => (configured() ? [configured()] : ["http://127.0.0.1:8788", "http://127.0.0.1"]);
 
-  async function call(path, { method = "GET", body } = {}, timeoutMs = 60000) {
+  async function callOnce(base, path, { method = "GET", body } = {}, timeoutMs = 60000) {
     let res;
     try {
-      res = await fetch(`${baseUrl()}${path}`, {
+      res = await fetch(`${base}${path}`, {
         method,
         headers: headersFor(),
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });
     } catch {
-      return { ok: false, error: "百花 Server 不可达（检查百花是否在线，或 medicalUrl 配置）" };
+      return undefined;
     }
     const text = await res.text().catch(() => "");
     let data = {};
@@ -35,6 +38,15 @@ export function createMedicalClient(config) {
       data = { raw: text.slice(0, 300) };
     }
     return { ok: res.ok, status: res.status, data };
+  }
+
+  async function call(path, options = {}, timeoutMs = 60000) {
+    for (const base of bases()) {
+      const r = await callOnce(base, path, options, timeoutMs);
+      // 连不上才换下一个入口；HTTP 4xx/5xx 说明入口是通的，直接返回
+      if (r !== undefined) return r;
+    }
+    return { ok: false, error: "百花 Server 不可达（检查百花是否在线，或 medicalUrl 配置）" };
   }
 
   function errorOf(r, fallback) {
@@ -110,5 +122,5 @@ export function createMedicalClient(config) {
     return { ok: true, records: Array.isArray(r.data) ? r.data : [] };
   }
 
-  return { listMembers, createMember, saveRecord, getMember, searchRecords, baseUrl: baseUrl() };
+  return { listMembers, createMember, saveRecord, getMember, searchRecords, baseUrl: () => configured() || bases()[0] };
 }

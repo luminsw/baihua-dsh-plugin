@@ -14,6 +14,7 @@
       "default": "./client.js"
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
+    "./tcm-guard": "./src/tcm-guard.js",
     "./presets/*.patch.yml": "./presets/*.patch.yml",
     "./src/*": "./src/*",
     "./package.json": "./package.json"
@@ -64,6 +65,11 @@
     "ws": "^8.0.0"
   },
   "scripts": {
-    "preset-roster": "node scripts/preset-roster.mjs"
+    "preset-roster": "node scripts/preset-roster.mjs",
+    "tcm-probe": "node scripts/tcm-probe.mjs",
+    "tcm-probe:desktop": "node scripts/tcm-probe.mjs desktop",
+    "tools-probe": "node scripts/tools-probe.mjs",
+    "tcm-notes": "node scripts/import-jingfang-notes.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   }
 }

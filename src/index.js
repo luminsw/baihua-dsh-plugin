@@ -61,8 +61,10 @@ export const Config = z.object({
   gitRepo: z.string().default(""),
   /**
    * 百花后端服务地址（绘图网关默认目标）。留空=从 /api/dsh/config 自举（零配置）。
-   * 注意：三服务合一 + 全容器化后，宿主机只暴露 Traefik :80（8788/5177 只在集群内），
-   * 所以这里应写 http://127.0.0.1 或 http://<宿主IP>（不带端口）。
+   * 注意：现在是「单后端进程 + WebUI 独立进程」（native / systemd / launchd 三种部署形态一致），
+   * 后端直接监听 8788，WebUI 5177；宿主机 :80 是 `bh lan on` 的 portproxy（:80 → 8788），
+   * 只用于移动端 `/mg/*`，不是所有 API 的入口。所以直连后端写 http://127.0.0.1:8788 最稳，
+   * 写 http://127.0.0.1（:80）只在已经开过 lan 的机器上成立。
    */
   familyUrl: z.string().default(""),
   /** 百花 WebUI 服务地址（“打开百花”入口自动登录用）。留空=自举。 */
@@ -235,9 +237,9 @@ export function apply(ctx, config) {
   } catch { /* noop */ }
   const cfg = () => {
     const c = current();
-    // 兜底一律用 Traefik :80 入口（宿主机上 8788/5177 已不再监听；
-    // 自举成功时 bootstrap.* 会给出真实地址，这里只是自举失败时的最后兜底）。
-    const hostFallback = "http://127.0.0.1";
+    // 兜底用后端直连端口 8788；自举成功时 bootstrap.* 会给出真实地址，这里只是自举失败时的最后兜底。
+    // （:80 只在 `bh lan on` 过的机器上才指向 8788，且只覆盖移动端 `/mg/*`，不当通用入口。）
+    const hostFallback = "http://127.0.0.1:8788";
     return {
       ...c,
       familyUrl: c.familyUrl || bootstrap.familyUrl || hostFallback,
