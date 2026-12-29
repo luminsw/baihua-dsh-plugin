@@ -126,7 +126,14 @@ DSH 内经 `@deepseek-ai/dsh-mcp-client` 接入后工具名带 `mcp__baihua__` �
 > ```bash
 > node scripts/tcm-probe.mjs web baihua-tcm   # 断言：工具面 12、必备在、危险工具不在、守卫拒 cua_run_code
 > node scripts/tools-probe.mjs web            # 打印 profile 全部已注册工具名（排查泄漏用）
+> node scripts/tcm-chat.mjs web "我项背强几几、汗出恶风，该怎么辨"   # 真对话冒烟：看工具序列与「依据：」留痕（花 token）
 > ```
+>
+> 实测口径（2026-12-29，web/desktop 两个 profile）：未选 preset 160 / 197 个工具 → 选中后 12 个；
+> `cua_run_code` 调用被前置守卫拒绝；中医会话按 `vault_list → vault_search → read_note` 走，
+> 末段给出「依据：中医师承/notes/方剂/桂枝加葛根汤.md」。
+> 两个已知性能点：`baihua_vault_search` 单次 30 秒上下（语义重排），**用空格拼多个词会退到文件扫描并 60 秒超时**——
+> persona 里已写死「一次只搜一个短词」，并限制一轮最多 3 次 search / 3 次 read_note。
 >
 > 桌面端另有一份同步副本，改完记得 `node scripts/tcm-probe.mjs desktop baihua-tcm` 也过一遍 ——
 > profile 不同，继承来的工具集不同。
