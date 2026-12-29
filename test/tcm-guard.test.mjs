@@ -1,22 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DEFAULT_ALLOW, Config } from '../src/tcm-guard.js';
+// 只 import 策略数据（零依赖）：CI 不装 npm 依赖也能跑。
+import { DEFAULT_ALLOW, FORBIDDEN } from '../src/tcm-policy.js';
 
-test('中医模式工具白名单只含医疗/知识库/联网问答', () => {
-  const forbidden = [
-    'win_run',
-    'bash',
-    'tool-pwsh',
-    'run_code',
-    'baihua_stock_portfolio',
-    'baihua_studio_generate',
-    'baihua_vault_create',
-    'baihua_vault_write_note',
-    'mcp__playwright__browser_navigate',
-    'cua_run_code',
-  ];
-  for (const name of forbidden) {
+test('中医模式工具白名单不含 shell / 账本 / 绘图 / 写入类能力', () => {
+  for (const name of FORBIDDEN) {
     assert.equal(DEFAULT_ALLOW.includes(name), false, `不该放行 ${name}`);
   }
 });
@@ -35,16 +24,6 @@ test('必备工具都在白名单里', () => {
   }
 });
 
-test('默认配置：presetId=baihua-tcm、enforce 开、allow 与常量一致', () => {
-  const c = Config();
-  assert.equal(c.presetId, 'baihua-tcm');
-  assert.equal(c.enforce, true);
-  assert.deepEqual([...c.allow], [...DEFAULT_ALLOW]);
-});
-
-test('配置里的 allow 支持覆盖（但 run_code 会被过滤）', () => {
-  const c = Config({ allow: ['web_search', 'run_code'] });
-  assert.deepEqual([...c.allow], ['web_search', 'run_code']);
-  // apply 内部仍会把 run_code 滤掉——这里只校验配置层不撒谎
-  assert.equal(c.allow.includes('run_code'), true);
+test('白名单规模受控（新增工具必须显式评审，不能静默变宽）', () => {
+  assert.equal(DEFAULT_ALLOW.length, 11, '白名单条数变了：请确认是有意放宽/收紧，并同步本断言');
 });

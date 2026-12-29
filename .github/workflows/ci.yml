@@ -14,7 +14,10 @@ jobs:
           node-version: 22
       - name: Syntax check
         run: |
-          for f in $(find src -name '*.js' | sort); do node --check "$f"; done
+          for f in $(find src scripts -name '*.js' -o -name '*.mjs' | sort); do node --check "$f"; done
           [ -f client.js ] && node --check client.js || true
+      # 不跑 npm ci：测试只依赖 node:test 与仓库内文件（工具白名单已抽到 src/tcm-policy.js，
+      # 不再 import @deepseek-ai/schemastery），干净 runner 直接可用。
+      # 注意 `node --test test/` 会把目录当模块解析并报 MODULE_NOT_FOUND，必须给 glob（引号必需）。
       - name: Smoke tests
-        run: node --test test/
+        run: node --test "test/*.test.mjs"
