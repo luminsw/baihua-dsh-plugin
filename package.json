@@ -71,6 +71,7 @@
     "tcm-chat": "node scripts/tcm-chat.mjs",
     "tools-probe": "node scripts/tools-probe.mjs",
     "tcm-notes": "node scripts/import-jingfang-notes.mjs",
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --test \"test/*.test.mjs\"",
+    "compat": "node scripts/dsh-compat.mjs --health /dsh-bridge/status"
   }
 }
